@@ -69,5 +69,6 @@ check_endpoint "https://atsproof.website/healthz" "ATS MatchProof (K3s)"
 check_endpoint "https://argocd.gabrielcjr.website/" "ArgoCD Web UI"
 check_endpoint "https://grafana.gabrielcjr.website/" "Jaeger Tracing UI"
 check_endpoint "https://leiloes.gabrielcjr.website/healthz" "Leilões Judiciais (K3s)"
+check_endpoint "https://ccomunitaria.gabrielcjr.website/healthz/" "Conexão Comunitária (K3s)"
 
 echo -e "\n${GREEN}${BOLD}✨ All systems operational on Kubernetes (K3s)!${NC}\n"
