@@ -78,7 +78,13 @@ if kubectl get pod postgres-0 -n jobs &>/dev/null; then
     kubectl exec -n jobs postgres-0 -- pg_dumpall --clean --if-exists -U postgres > "${WORK_DIR}/databases/jobs_postgres.sql"
 fi
 
-# 3. KoBo SQLite databases across ALL 3 tenant PVCs
+# 3. Conexão Comunitária PostgreSQL
+if kubectl get pod postgres-0 -n conexao &>/dev/null; then
+    echo "  -> Dumping Conexão Comunitária PostgreSQL..."
+    kubectl exec -n conexao postgres-0 -- pg_dumpall --clean --if-exists -U conexao > "${WORK_DIR}/databases/conexao_postgres.sql"
+fi
+
+# 4. KoBo SQLite databases across ALL 3 tenant PVCs
 for tenant in kobo-missoes kobo-evangelismo kobo-getsemani; do
     if kubectl get deployment "${tenant}" -n kobo &>/dev/null; then
         echo "  -> Archiving ${tenant} SQLite volume (/data)..."
@@ -91,7 +97,7 @@ if [ -f "${WORK_DIR}/databases/kobo-missoes_data.tar.gz" ]; then
     cp "${WORK_DIR}/databases/kobo-missoes_data.tar.gz" "${WORK_DIR}/databases/kobo_data.tar.gz"
 fi
 
-# 4. Leilões Judiciais SQLite & datasets
+# 5. Leilões Judiciais SQLite & datasets
 if kubectl get deployment leiloes-web -n leiloes &>/dev/null; then
     echo "  -> Archiving Leilões SQLite volume (/app/dados)..."
     backup_pod_dir_with_sqlite "leiloes" "deployment/leiloes-web" "/app/dados" "${WORK_DIR}/databases/leiloes_data.tar.gz"
@@ -112,6 +118,7 @@ export_clean_secret() {
 
 export_clean_secret "amae" "amae-secret" "${WORK_DIR}/secrets/amae-secret.json"
 export_clean_secret "jobs" "jobs-secret" "${WORK_DIR}/secrets/jobs-secret.json"
+export_clean_secret "conexao" "conexao-secret" "${WORK_DIR}/secrets/conexao-secret.json"
 export_clean_secret "atsproof" "atsproof-secret" "${WORK_DIR}/secrets/atsproof-secret.json"
 export_clean_secret "default" "sentinelmcp-secrets" "${WORK_DIR}/secrets/sentinelmcp-secrets.json"
 export_clean_secret "argocd" "repo-k8s-kobo" "${WORK_DIR}/secrets/argocd-repo-k8s-kobo.json"
@@ -135,7 +142,7 @@ echo "=== [6/7] Uploading to Private GitHub Repository (${BACKUP_REPO}) ==="
 gh release create "${RELEASE_TAG}" "${ARCHIVE_PATH}" \
     --repo "${BACKUP_REPO}" \
     --title "Cluster Backup ${TIMESTAMP}" \
-    --notes "Automated cluster state snapshot (PostgreSQL, 3x KoBo SQLite PVCs, Leilões SQLite, sanitized k8s secrets, SSL certs)."
+    --notes "Automated cluster state snapshot (AMAE, Jobs & Conexão Comunitária PostgreSQL, 3x KoBo SQLite PVCs, Leilões SQLite, sanitized k8s secrets, SSL certs)."
 
 # Update static 'latest' release AND clean up its remote tag first
 if gh release view latest --repo "${BACKUP_REPO}" &>/dev/null; then

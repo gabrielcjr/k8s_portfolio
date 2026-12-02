@@ -91,7 +91,7 @@ run_pre_deploy() {
 run_data_restore() {
     download_and_extract
 
-    echo "=== [Data Restore 1/4] Restoring AMAE PostgreSQL ==="
+    echo "=== [Data Restore 1/5] Restoring AMAE PostgreSQL ==="
     if [ -f "${RESTORE_DIR}/databases/amae_postgres.sql" ]; then
         if wait_for_pod_ready "amae" "pod/postgres-0" 180; then
             kubectl exec -i -n amae postgres-0 -- psql -U amae -d postgres < "${RESTORE_DIR}/databases/amae_postgres.sql" >/dev/null
@@ -100,7 +100,7 @@ run_data_restore() {
         fi
     fi
 
-    echo "=== [Data Restore 2/4] Restoring Jobs PostgreSQL ==="
+    echo "=== [Data Restore 2/5] Restoring Jobs PostgreSQL ==="
     if [ -f "${RESTORE_DIR}/databases/jobs_postgres.sql" ]; then
         if wait_for_pod_ready "jobs" "pod/postgres-0" 180; then
             kubectl exec -i -n jobs postgres-0 -- psql -U postgres -d postgres < "${RESTORE_DIR}/databases/jobs_postgres.sql" >/dev/null
@@ -109,7 +109,16 @@ run_data_restore() {
         fi
     fi
 
-    echo "=== [Data Restore 3/4] Restoring KoBo SQLite Volumes (All 3 Tenants) ==="
+    echo "=== [Data Restore 3/5] Restoring Conexão Comunitária PostgreSQL ==="
+    if [ -f "${RESTORE_DIR}/databases/conexao_postgres.sql" ]; then
+        if wait_for_pod_ready "conexao" "pod/postgres-0" 180; then
+            kubectl exec -i -n conexao postgres-0 -- psql -U conexao -d postgres < "${RESTORE_DIR}/databases/conexao_postgres.sql" >/dev/null
+            kubectl rollout restart deployment/web -n conexao 2>/dev/null || true
+            echo "  -> Conexão Comunitária PostgreSQL restored."
+        fi
+    fi
+
+    echo "=== [Data Restore 4/5] Restoring KoBo SQLite Volumes (All 3 Tenants) ==="
     for tenant in kobo-missoes kobo-evangelismo kobo-getsemani; do
         local tar_file="${RESTORE_DIR}/databases/${tenant}_data.tar.gz"
         # Fallback for older backup archives that only had kobo_data.tar.gz
@@ -125,7 +134,7 @@ run_data_restore() {
         fi
     done
 
-    echo "=== [Data Restore 4/4] Restoring Leilões Judiciais SQLite Volume ==="
+    echo "=== [Data Restore 5/5] Restoring Leilões Judiciais SQLite Volume ==="
     if [ -f "${RESTORE_DIR}/databases/leiloes_data.tar.gz" ]; then
         if wait_for_pod_ready "leiloes" "deployment/leiloes-web" 180; then
             cat "${RESTORE_DIR}/databases/leiloes_data.tar.gz" | kubectl exec -i -n leiloes deployment/leiloes-web -- tar -xzf - -C /app/dados

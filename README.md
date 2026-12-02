@@ -2,7 +2,7 @@
 
 This repository (`gabrielcjr/k8s_portfolio`) is the central GitOps control plane and automated Disaster Recovery (DR) bootstrap kit for the entire Kubernetes (`k3s`) cluster.
 
-If the host VM is ever reclaimed or deleted, any fresh **Ubuntu 22.04 / 24.04 LTS** instance can be brought from bare OS to 100% live (with all 11 applications, secrets, SSL certificates, and databases restored) using `./bootstrap.sh`.
+If the host VM is ever reclaimed or deleted, any fresh **Ubuntu 22.04 / 24.04 LTS** instance can be brought from bare OS to 100% live (with all 12 applications, secrets, SSL certificates, and databases restored) using `./bootstrap.sh`.
 
 ---
 
@@ -33,7 +33,7 @@ cd k8s_portfolio
 
 ---
 
-## 2. Managed Workloads & Services (11 / 11 Apps in ArgoCD)
+## 2. Managed Workloads & Services (12 / 12 Apps in ArgoCD)
 
 | Service / App | Namespace | Public URL | Source Repository | Persistent State Backed Up |
 | :--- | :--- | :--- | :--- | :--- |
@@ -41,6 +41,7 @@ cd k8s_portfolio
 | **ATS MatchProof** | `atsproof` | `https://atsproof.website` | `gabrielcjr/atsproof` | `atsproof-secret` |
 | **FindJobs** | `jobs` | `https://findjobs.gabrielcjr.website` | `gabrielcjr/jobs_nestjs_react` | PostgreSQL (`jobs_postgres.sql`) + `jobs-secret` |
 | **AMAE** | `amae` | `https://amae.gabrielcjr.website` | `gabrielcjr/amae` | PostgreSQL (`amae_postgres.sql`) + `amae-secret` |
+| **Conexão Comunitária** | `conexao` | `https://ccomunitaria.gabrielcjr.website` | `gabrielcjr/conexao-comunitaria` | PostgreSQL (`conexao_postgres.sql`) + `conexao-secret` |
 | **KoBo Missões** | `kobo` | `https://missoes.gabrielcjr.website` | `gabrielcjr/k8s-kobo` *(Private)* | SQLite PVC (`kobo-missoes_data.tar.gz`) |
 | **KoBo Evangelismo** | `kobo` | `https://evangelismo.gabrielcjr.website` | `gabrielcjr/k8s-kobo` *(Private)* | SQLite PVC (`kobo-evangelismo_data.tar.gz`) |
 | **KoBo Getsêmani** | `kobo` | `https://getsemani.gabrielcjr.website` | `gabrielcjr/k8s-kobo` *(Private)* | SQLite PVC (`kobo-getsemani_data.tar.gz`) |
@@ -60,12 +61,12 @@ cd k8s_portfolio
   4. Creates all cluster namespaces (`00-namespaces.yaml`) and installs ArgoCD (`v3.5.2`).
   5. Runs `scripts/cluster_restore.sh --phase pre-deploy` to restore sanitized Kubernetes secrets (including private GitHub repo credentials) and `/etc/letsencrypt` SSL certificates.
   6. Clones `gabrielcjr/sentinelmcp`, builds `sentinelmcp:latest`, and imports it into `k3s` containerd.
-  7. Applies `argocd/applications.yaml` to deploy all 11 workloads via GitOps.
+  7. Applies `argocd/applications.yaml` to deploy all 12 workloads via GitOps.
   8. Runs `scripts/cluster_restore.sh --phase data` to wait for database pods to become ready and restores PostgreSQL and SQLite volumes.
   9. Configures host Nginx reverse proxy (`nginx/sites-available/*`) and opens TCP ports `80` and `443` in host `iptables`.
   10. Applies SSH and `rpcbind` security hardening and installs the daily `03:00 UTC` backup cron job.
 * **`scripts/cluster_backup.sh`** — Automated backup script:
-  * Exports PostgreSQL cluster dumps (`pg_dumpall --clean --if-exists`) for `amae` and `jobs`.
+  * Exports PostgreSQL cluster dumps (`pg_dumpall --clean --if-exists`) for `amae`, `jobs`, and `conexao`.
   * Performs hot, corruption-free online backups of all SQLite databases across all 3 KoBo PVCs and Leilões using Python's `sqlite3.Connection.backup()` API.
   * Exports and sanitizes Kubernetes secrets (stripping cluster-specific `uid` and `resourceVersion`).
   * Archives `/etc/letsencrypt` and `/etc/nginx`.

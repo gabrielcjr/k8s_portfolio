@@ -104,10 +104,10 @@ else
     echo -e "${GREEN}✔ sentinelmcp:latest already present in K3s containerd.${NC}"
 fi
 
-# 7. Deploy All 11 Applications via ArgoCD
+# 7. Deploy All 12 Applications via ArgoCD
 echo -e "\n${YELLOW}[7/10] Deploying All Workloads via GitOps...${NC}"
 kubectl apply -f "${SCRIPT_DIR}/argocd/applications.yaml"
-echo -e "${GREEN}✔ All 11 ArgoCD applications registered.${NC}"
+echo -e "${GREEN}✔ All 12 ArgoCD applications registered.${NC}"
 
 # 8. Data Restore: PostgreSQL & SQLite Volumes
 echo -e "\n${YELLOW}[8/10] Restoring Databases (PostgreSQL & SQLite PVCs)...${NC}"
