@@ -155,9 +155,9 @@ sudo systemctl disable rpcbind.service rpcbind.socket 2>/dev/null || true
 sudo systemctl mask rpcbind.service rpcbind.socket 2>/dev/null || true
 
 CRON_LOG="${HOME}/cluster_backup.log"
-CRON_JOB="0 3 * * * /usr/bin/env bash ${SCRIPT_DIR}/scripts/cluster_backup.sh >> ${CRON_LOG} 2>&1"
+CRON_JOB="30 3 * * * /usr/bin/env bash ${SCRIPT_DIR}/scripts/cluster_backup.sh >> ${CRON_LOG} 2>&1"
 (crontab -l 2>/dev/null | grep -v "cluster_backup.sh" || true; echo "$CRON_JOB") | crontab -
-echo -e "${GREEN}✔ Daily backup scheduled at 03:00 UTC (logging to ${CRON_LOG}).${NC}"
+echo -e "${GREEN}✔ Daily backup scheduled at 03:30 UTC (logging to ${CRON_LOG}).${NC}"
 
 PUBLIC_IP=$(curl -s https://api.ipify.org || echo "YOUR_NEW_IP")
 

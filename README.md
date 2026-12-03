@@ -64,7 +64,7 @@ cd k8s_portfolio
   7. Applies `argocd/applications.yaml` to deploy all 12 workloads via GitOps.
   8. Runs `scripts/cluster_restore.sh --phase data` to wait for database pods to become ready and restores PostgreSQL and SQLite volumes.
   9. Configures host Nginx reverse proxy (`nginx/sites-available/*`) and opens TCP ports `80` and `443` in host `iptables`.
-  10. Applies SSH and `rpcbind` security hardening and installs the daily `03:00 UTC` backup cron job.
+  10. Applies SSH and `rpcbind` security hardening and installs the daily `03:30 UTC` backup cron job.
 * **`scripts/cluster_backup.sh`** — Automated backup script:
   * Exports PostgreSQL cluster dumps (`pg_dumpall --clean --if-exists`) for `amae`, `jobs`, and `conexao`.
   * Performs hot, corruption-free online backups of all SQLite databases across all 3 KoBo PVCs and Leilões using Python's `sqlite3.Connection.backup()` API.
