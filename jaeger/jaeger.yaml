@@ -31,9 +31,9 @@ spec:
         - name: SPAN_STORAGE_TYPE
           value: "memory"
         - name: MEMORY_MAX_TRACES
-          value: "20000"
+          value: "15000"
         - name: GOMEMLIMIT
-          value: "320MiB"
+          value: "440MiB"
         ports:
         - containerPort: 16686
           name: ui
@@ -62,8 +62,8 @@ spec:
             cpu: 20m
             memory: 64Mi
           limits:
-            cpu: 300m
-            memory: 384Mi
+            cpu: 500m
+            memory: 512Mi
 ---
 apiVersion: v1
 kind: Service
