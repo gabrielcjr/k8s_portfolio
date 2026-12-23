@@ -2,8 +2,8 @@
 # ==============================================================================
 # Cluster Automated Restore Script
 # Supports:
-#   --phase pre-deploy  (Secrets + SSL Certificates before ArgoCD sync)
-#   --phase data        (PostgreSQL + SQLite volumes after ArgoCD creates pods)
+#   --phase pre-deploy  (Secrets + SSL Certificates + Host Scripts before ArgoCD sync)
+#   --phase data        (PostgreSQL + SQLite + Data PVCs after ArgoCD creates pods)
 #   --phase all         (Default: runs both pre-deploy and data)
 # ==============================================================================
 set -euo pipefail
@@ -65,12 +65,11 @@ wait_for_pod_ready() {
 run_pre_deploy() {
     download_and_extract
 
-    echo "=== [Pre-Deploy 1/2] Restoring Kubernetes Secrets ==="
+    echo "=== [Pre-Deploy 1/3] Restoring Kubernetes Secrets ==="
     if [ -d "${RESTORE_DIR}/secrets" ]; then
         for sec in "${RESTORE_DIR}/secrets/"*; do
             [ -f "$sec" ] || continue
             echo "  -> Applying secret: $(basename "$sec")"
-            # Ensure target namespace exists and strip cluster-specific UID/resourceVersion
             local ns
             ns=$(kubectl apply -f "$sec" --dry-run=client -o json | jq -r '.metadata.namespace // "default"')
             kubectl create namespace "${ns}" 2>/dev/null || true
@@ -80,18 +79,26 @@ run_pre_deploy() {
         done
     fi
 
-    echo "=== [Pre-Deploy 2/2] Restoring SSL Certificates (/etc/letsencrypt) ==="
+    echo "=== [Pre-Deploy 2/3] Restoring SSL Certificates (/etc/letsencrypt) ==="
     if [ -f "${RESTORE_DIR}/certs/letsencrypt.tar.gz" ]; then
         sudo mkdir -p /etc/letsencrypt
         sudo tar -xzf "${RESTORE_DIR}/certs/letsencrypt.tar.gz" -C /etc/
         echo "  -> SSL certificates restored to /etc/letsencrypt."
     fi
+
+    echo "=== [Pre-Deploy 3/3] Restoring Host Scripts (alerta-cgr, alerta-voos) ==="
+    for host_app in alerta-cgr alerta-voos; do
+        if [ -f "${RESTORE_DIR}/host/${host_app}.tar.gz" ]; then
+            tar -xzf "${RESTORE_DIR}/host/${host_app}.tar.gz" -C "${HOME}"
+            echo "  -> Restored ${HOME}/${host_app}."
+        fi
+    done
 }
 
 run_data_restore() {
     download_and_extract
 
-    echo "=== [Data Restore 1/5] Restoring AMAE PostgreSQL ==="
+    echo "=== [Data Restore 1/8] Restoring AMAE PostgreSQL ==="
     if [ -f "${RESTORE_DIR}/databases/amae_postgres.sql" ]; then
         if wait_for_pod_ready "amae" "pod/postgres-0" 180; then
             kubectl exec -i -n amae postgres-0 -- psql -U amae -d postgres < "${RESTORE_DIR}/databases/amae_postgres.sql" >/dev/null
@@ -100,7 +107,7 @@ run_data_restore() {
         fi
     fi
 
-    echo "=== [Data Restore 2/5] Restoring Jobs PostgreSQL ==="
+    echo "=== [Data Restore 2/8] Restoring Jobs PostgreSQL ==="
     if [ -f "${RESTORE_DIR}/databases/jobs_postgres.sql" ]; then
         if wait_for_pod_ready "jobs" "pod/postgres-0" 180; then
             kubectl exec -i -n jobs postgres-0 -- psql -U postgres -d postgres < "${RESTORE_DIR}/databases/jobs_postgres.sql" >/dev/null
@@ -109,7 +116,7 @@ run_data_restore() {
         fi
     fi
 
-    echo "=== [Data Restore 3/5] Restoring Conexão Comunitária PostgreSQL ==="
+    echo "=== [Data Restore 3/8] Restoring Conexão Comunitária PostgreSQL ==="
     if [ -f "${RESTORE_DIR}/databases/conexao_postgres.sql" ]; then
         if wait_for_pod_ready "conexao" "pod/postgres-0" 180; then
             kubectl exec -i -n conexao postgres-0 -- psql -U conexao -d postgres < "${RESTORE_DIR}/databases/conexao_postgres.sql" >/dev/null
@@ -118,23 +125,48 @@ run_data_restore() {
         fi
     fi
 
-    echo "=== [Data Restore 4/5] Restoring KoBo SQLite Volumes (All 3 Tenants) ==="
+    echo "=== [Data Restore 4/8] Restoring Mapa de GCs PostgreSQL ==="
+    if [ -f "${RESTORE_DIR}/databases/gcmaps_postgres.sql" ]; then
+        if wait_for_pod_ready "gcmaps" "pod/postgres-0" 180; then
+            kubectl exec -i -n gcmaps postgres-0 -- psql -U gcmaps -d postgres < "${RESTORE_DIR}/databases/gcmaps_postgres.sql" >/dev/null
+            kubectl rollout restart deployment/web -n gcmaps 2>/dev/null || true
+            echo "  -> Mapa de GCs PostgreSQL restored."
+        fi
+    fi
+
+    echo "=== [Data Restore 5/8] Restoring Concursos TI PostgreSQL ==="
+    if [ -f "${RESTORE_DIR}/databases/concursos_postgres.sql" ]; then
+        if wait_for_pod_ready "concursos" "pod/postgres-0" 180; then
+            kubectl exec -i -n concursos postgres-0 -- psql -U concursos -d postgres < "${RESTORE_DIR}/databases/concursos_postgres.sql" >/dev/null
+            echo "  -> Concursos TI PostgreSQL restored."
+        fi
+    fi
+
+    echo "=== [Data Restore 6/8] Restoring Concursos TI Data PVC (/data) ==="
+    if [ -f "${RESTORE_DIR}/databases/concursos_data.tar.gz" ]; then
+        if wait_for_pod_ready "concursos" "deployment/web" 180; then
+            cat "${RESTORE_DIR}/databases/concursos_data.tar.gz" | kubectl exec -i -n concursos deployment/web -c web -- tar -xzf - -C /data
+            kubectl rollout restart deployment/web -n concursos 2>/dev/null || true
+            echo "  -> Concursos TI Data PVC restored."
+        fi
+    fi
+
+    echo "=== [Data Restore 7/8] Restoring KoBo SQLite Volumes (All 3 Tenants) ==="
     for tenant in kobo-missoes kobo-evangelismo kobo-getsemani; do
         local tar_file="${RESTORE_DIR}/databases/${tenant}_data.tar.gz"
-        # Fallback for older backup archives that only had kobo_data.tar.gz
         if [ ! -f "${tar_file}" ] && [ "${tenant}" = "kobo-missoes" ] && [ -f "${RESTORE_DIR}/databases/kobo_data.tar.gz" ]; then
             tar_file="${RESTORE_DIR}/databases/kobo_data.tar.gz"
         fi
         if [ -f "${tar_file}" ]; then
             if wait_for_pod_ready "kobo" "deployment/${tenant}" 180; then
-                cat "${tar_file}" | kubectl exec -i -n kobo "deployment/${tenant}" -- tar -xzf - -C /data
+                cat "${tar_file}" | kubectl exec -i -n kobo "deployment/${tenant}" -c kobo-server -- tar -xzf - -C /data
                 kubectl rollout restart "deployment/${tenant}" -n kobo 2>/dev/null || true
                 echo "  -> Restored ${tenant} (/data)."
             fi
         fi
     done
 
-    echo "=== [Data Restore 5/5] Restoring Leilões Judiciais SQLite Volume ==="
+    echo "=== [Data Restore 8/8] Restoring Leilões Judiciais SQLite Volume ==="
     if [ -f "${RESTORE_DIR}/databases/leiloes_data.tar.gz" ]; then
         if wait_for_pod_ready "leiloes" "deployment/leiloes-web" 180; then
             cat "${RESTORE_DIR}/databases/leiloes_data.tar.gz" | kubectl exec -i -n leiloes deployment/leiloes-web -- tar -xzf - -C /app/dados

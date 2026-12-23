@@ -81,8 +81,8 @@ echo "Waiting for ArgoCD server deployment..."
 kubectl -n argocd rollout status deployment/argocd-server --timeout=180s
 echo -e "${GREEN}✔ ArgoCD installed and running.${NC}"
 
-# 5. Pre-Deploy Restore: Secrets (including Private Repo Creds) & SSL Certs
-echo -e "\n${YELLOW}[5/10] Restoring Secrets & SSL Certificates (Pre-Deploy Phase)...${NC}"
+# 5. Pre-Deploy Restore: Secrets (including Private Repo Creds), SSL Certs & Host Scripts
+echo -e "\n${YELLOW}[5/10] Restoring Secrets, SSL Certificates & Host Scripts (Pre-Deploy Phase)...${NC}"
 if [ -f "${SCRIPT_DIR}/scripts/cluster_restore.sh" ]; then
     bash "${SCRIPT_DIR}/scripts/cluster_restore.sh" --phase pre-deploy
 fi
@@ -104,20 +104,23 @@ else
     echo -e "${GREEN}✔ sentinelmcp:latest already present in K3s containerd.${NC}"
 fi
 
-# 7. Deploy All 12 Applications via ArgoCD
+# 7. Deploy All 14 Applications via ArgoCD
 echo -e "\n${YELLOW}[7/10] Deploying All Workloads via GitOps...${NC}"
 kubectl apply -f "${SCRIPT_DIR}/argocd/applications.yaml"
-echo -e "${GREEN}✔ All 12 ArgoCD applications registered.${NC}"
+echo -e "${GREEN}✔ All 14 ArgoCD applications registered.${NC}"
 
-# 8. Data Restore: PostgreSQL & SQLite Volumes
-echo -e "\n${YELLOW}[8/10] Restoring Databases (PostgreSQL & SQLite PVCs)...${NC}"
+# 8. Data Restore: PostgreSQL, SQLite & Data Volumes
+echo -e "\n${YELLOW}[8/10] Restoring Databases & Persistent Volumes...${NC}"
 if [ -f "${SCRIPT_DIR}/scripts/cluster_restore.sh" ]; then
     bash "${SCRIPT_DIR}/scripts/cluster_restore.sh" --phase data
 fi
 
-# 9. Configure Host Nginx Reverse Proxy & Host Firewall (Ports 80/443)
+# 9. Configure Host Nginx Reverse Proxy (conf.d + sites-available) & Host Firewall (Ports 80/443)
 echo -e "\n${YELLOW}[9/10] Configuring Host Nginx Gateway & Opening HTTP/HTTPS Ports...${NC}"
 sudo rm -f /etc/nginx/sites-enabled/default 2>/dev/null || true
+if [ -d "${SCRIPT_DIR}/nginx/conf.d" ]; then
+    sudo cp -r "${SCRIPT_DIR}/nginx/conf.d/"*.conf /etc/nginx/conf.d/ 2>/dev/null || true
+fi
 if [ -d "${SCRIPT_DIR}/nginx/sites-available" ]; then
     sudo cp -r "${SCRIPT_DIR}/nginx/sites-available/"* /etc/nginx/sites-available/
     if [ -d "/etc/letsencrypt/live" ]; then
@@ -144,8 +147,8 @@ for port in 80 443; do
     fi
 done
 
-# 10. Apply Host Security Hardening & Daily Backup Cron
-echo -e "\n${YELLOW}[10/10] Applying Host Security Hardening & Backup Cron...${NC}"
+# 10. Apply Host Security Hardening & Scheduled Cron Jobs
+echo -e "\n${YELLOW}[10/10] Applying Host Security Hardening & Scheduled Cron Jobs...${NC}"
 echo -e "PermitRootLogin no\nX11Forwarding no" | sudo tee /etc/ssh/sshd_config.d/99-hardening.conf >/dev/null
 if sudo sshd -t 2>/dev/null; then
     sudo systemctl reload ssh 2>/dev/null || sudo systemctl reload sshd 2>/dev/null || true
@@ -154,10 +157,25 @@ sudo systemctl stop rpcbind.service rpcbind.socket 2>/dev/null || true
 sudo systemctl disable rpcbind.service rpcbind.socket 2>/dev/null || true
 sudo systemctl mask rpcbind.service rpcbind.socket 2>/dev/null || true
 
+# Ensure FindJobs repo is cloned for host cron triggers
+if [ ! -d "${HOME}/jobs_nestjs_react" ]; then
+    gh repo clone gabrielcjr/jobs_nestjs_react "${HOME}/jobs_nestjs_react" 2>/dev/null || true
+fi
+
 CRON_LOG="${HOME}/cluster_backup.log"
-CRON_JOB="30 3 * * * /usr/bin/env bash ${SCRIPT_DIR}/scripts/cluster_backup.sh >> ${CRON_LOG} 2>&1"
-(crontab -l 2>/dev/null | grep -v "cluster_backup.sh" || true; echo "$CRON_JOB") | crontab -
-echo -e "${GREEN}✔ Daily backup scheduled at 03:30 UTC (logging to ${CRON_LOG}).${NC}"
+{
+    crontab -l 2>/dev/null | grep -v -E "cluster_backup\.sh|cron_daily_sync\.sh|cron_prune_stale_jobs\.sh|alerta_cgr\.py|DEVATS_BACKEND_URL=" || true
+    echo 'DEVATS_BACKEND_URL="http://127.0.0.1:30082"'
+    if [ -f "${HOME}/jobs_nestjs_react/cron_daily_sync.sh" ]; then
+        echo "0 3 * * * ${HOME}/jobs_nestjs_react/cron_daily_sync.sh"
+        echo "0 4 * * * ${HOME}/jobs_nestjs_react/cron_prune_stale_jobs.sh"
+    fi
+    echo "30 3 * * * /usr/bin/env bash ${SCRIPT_DIR}/scripts/cluster_backup.sh >> ${CRON_LOG} 2>&1"
+    if [ -f "${HOME}/alerta-cgr/alerta_cgr.py" ]; then
+        echo "40 9 * * * cd ${HOME}/alerta-cgr && python3 alerta_cgr.py >> log.txt 2>&1"
+    fi
+} | crontab -
+echo -e "${GREEN}✔ Scheduled crons installed (backup at 03:30 UTC, FindJobs sync/prune, alerta-cgr).${NC}"
 
 PUBLIC_IP=$(curl -s https://api.ipify.org || echo "YOUR_NEW_IP")
 
@@ -168,4 +186,4 @@ echo -e "Next steps:"
 echo -e "1. Ensure ports 80 & 443 are open in your Cloud Provider Security List / NSG."
 echo -e "2. Update your Cloudflare DNS A records (@ and subdomains) to point to: ${BOLD}${PUBLIC_IP}${NC}"
 echo -e "3. Monitor workload readiness with: ${BOLD}kubectl get pods -A${NC}"
-echo -e "4. Access ArgoCD UI at: ${BOLD}https://argocd.gabrielcjr.website${NC}\n"
+echo -e "4. Run health checks with: ${BOLD}${SCRIPT_DIR}/start_all_services.sh${NC}\n"

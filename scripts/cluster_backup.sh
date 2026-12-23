@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Cluster Automated Backup Script (Databases + Secrets + SSL Certs)
+# Cluster Automated Backup Script (Databases + PVCs + Secrets + SSL + Host Jobs)
 # Target: Private GitHub Repo gabrielcjr/cluster-backups via GitHub CLI (gh)
 # ==============================================================================
 set -euo pipefail
@@ -22,17 +22,22 @@ cleanup() {
 trap cleanup EXIT
 
 echo "=== [1/7] Preparing backup directory: ${WORK_DIR} ==="
-mkdir -p "${WORK_DIR}/databases" "${WORK_DIR}/secrets" "${WORK_DIR}/certs"
+mkdir -p "${WORK_DIR}/databases" "${WORK_DIR}/secrets" "${WORK_DIR}/certs" "${WORK_DIR}/host"
 
 # Helper to perform a hot atomic backup of SQLite .db files inside a container before tarring
 backup_pod_dir_with_sqlite() {
     local namespace="$1"
     local resource="$2"
-    local src_dir="$3"
-    local out_tar="$4"
+    local container="$3"
+    local src_dir="$4"
+    local out_tar="$5"
+    local c_args=()
+    if [ -n "${container}" ]; then
+        c_args=(-c "${container}")
+    fi
 
-    kubectl exec -n "${namespace}" "${resource}" -- python3 -c "
-import os, shutil, sqlite3, subprocess, sys
+    kubectl exec -n "${namespace}" "${resource}" "${c_args[@]}" -- python3 -c "
+import os, shutil, sqlite3
 
 src = '${src_dir}'
 stage = '/tmp/sqlite_safe_backup'
@@ -61,11 +66,11 @@ for root, dirs, files in os.walk(src):
         else:
             shutil.copy2(s_path, d_path)
 "
-    kubectl exec -n "${namespace}" "${resource}" -- tar -czf - -C /tmp/sqlite_safe_backup . > "${out_tar}"
-    kubectl exec -n "${namespace}" "${resource}" -- rm -rf /tmp/sqlite_safe_backup
+    kubectl exec -n "${namespace}" "${resource}" "${c_args[@]}" -- tar -czf - -C /tmp/sqlite_safe_backup . > "${out_tar}"
+    kubectl exec -n "${namespace}" "${resource}" "${c_args[@]}" -- rm -rf /tmp/sqlite_safe_backup
 }
 
-echo "=== [2/7] Exporting Kubernetes Databases ==="
+echo "=== [2/7] Exporting Kubernetes Databases & PVCs ==="
 # 1. AMAE PostgreSQL
 if kubectl get pod postgres-0 -n amae &>/dev/null; then
     echo "  -> Dumping AMAE PostgreSQL..."
@@ -84,23 +89,39 @@ if kubectl get pod postgres-0 -n conexao &>/dev/null; then
     kubectl exec -n conexao postgres-0 -- pg_dumpall --clean --if-exists -U conexao > "${WORK_DIR}/databases/conexao_postgres.sql"
 fi
 
-# 4. KoBo SQLite databases across ALL 3 tenant PVCs
+# 4. Mapa de GCs PostgreSQL
+if kubectl get pod postgres-0 -n gcmaps &>/dev/null; then
+    echo "  -> Dumping Mapa de GCs PostgreSQL..."
+    kubectl exec -n gcmaps postgres-0 -- pg_dumpall --clean --if-exists -U gcmaps > "${WORK_DIR}/databases/gcmaps_postgres.sql"
+fi
+
+# 5. Concursos TI PostgreSQL + Data PVC (/data: PDFs, images, backups)
+if kubectl get pod postgres-0 -n concursos &>/dev/null; then
+    echo "  -> Dumping Concursos TI PostgreSQL..."
+    kubectl exec -n concursos postgres-0 -- pg_dumpall --clean --if-exists -U concursos > "${WORK_DIR}/databases/concursos_postgres.sql"
+fi
+if kubectl get deployment web -n concursos &>/dev/null; then
+    echo "  -> Archiving Concursos TI Data PVC (/data)..."
+    kubectl exec -n concursos deployment/web -c web -- tar -czf - -C /data . > "${WORK_DIR}/databases/concursos_data.tar.gz"
+fi
+
+# 6. KoBo SQLite databases across ALL 3 tenant PVCs
 for tenant in kobo-missoes kobo-evangelismo kobo-getsemani; do
     if kubectl get deployment "${tenant}" -n kobo &>/dev/null; then
         echo "  -> Archiving ${tenant} SQLite volume (/data)..."
-        backup_pod_dir_with_sqlite "kobo" "deployment/${tenant}" "/data" "${WORK_DIR}/databases/${tenant}_data.tar.gz"
+        backup_pod_dir_with_sqlite "kobo" "deployment/${tenant}" "kobo-server" "/data" "${WORK_DIR}/databases/${tenant}_data.tar.gz"
     fi
 done
 
-# Backward-compatible symlink/copy for kobo_data.tar.gz -> kobo-missoes_data.tar.gz
+# Backward-compatible copy for kobo_data.tar.gz -> kobo-missoes_data.tar.gz
 if [ -f "${WORK_DIR}/databases/kobo-missoes_data.tar.gz" ]; then
     cp "${WORK_DIR}/databases/kobo-missoes_data.tar.gz" "${WORK_DIR}/databases/kobo_data.tar.gz"
 fi
 
-# 5. Leilões Judiciais SQLite & datasets
+# 7. Leilões Judiciais SQLite & datasets
 if kubectl get deployment leiloes-web -n leiloes &>/dev/null; then
     echo "  -> Archiving Leilões SQLite volume (/app/dados)..."
-    backup_pod_dir_with_sqlite "leiloes" "deployment/leiloes-web" "/app/dados" "${WORK_DIR}/databases/leiloes_data.tar.gz"
+    backup_pod_dir_with_sqlite "leiloes" "deployment/leiloes-web" "" "/app/dados" "${WORK_DIR}/databases/leiloes_data.tar.gz"
 fi
 
 echo "=== [3/7] Exporting & Sanitizing Kubernetes Secrets ==="
@@ -119,19 +140,32 @@ export_clean_secret() {
 export_clean_secret "amae" "amae-secret" "${WORK_DIR}/secrets/amae-secret.json"
 export_clean_secret "jobs" "jobs-secret" "${WORK_DIR}/secrets/jobs-secret.json"
 export_clean_secret "conexao" "conexao-secret" "${WORK_DIR}/secrets/conexao-secret.json"
+export_clean_secret "gcmaps" "gcmaps-secret" "${WORK_DIR}/secrets/gcmaps-secret.json"
+export_clean_secret "concursos" "concursos-secret" "${WORK_DIR}/secrets/concursos-secret.json"
 export_clean_secret "atsproof" "atsproof-secret" "${WORK_DIR}/secrets/atsproof-secret.json"
+export_clean_secret "kobo" "kobo-missoes-auth" "${WORK_DIR}/secrets/kobo-missoes-auth.json"
+export_clean_secret "kobo" "kobo-evangelismo-auth" "${WORK_DIR}/secrets/kobo-evangelismo-auth.json"
+export_clean_secret "kobo" "kobo-getsemani-auth" "${WORK_DIR}/secrets/kobo-getsemani-auth.json"
+export_clean_secret "leiloes" "leiloes-caixa-admin-secret" "${WORK_DIR}/secrets/leiloes-caixa-admin-secret.json"
+export_clean_secret "leiloes" "leiloes-telegram-secret" "${WORK_DIR}/secrets/leiloes-telegram-secret.json"
 export_clean_secret "default" "sentinelmcp-secrets" "${WORK_DIR}/secrets/sentinelmcp-secrets.json"
 export_clean_secret "argocd" "repo-k8s-kobo" "${WORK_DIR}/secrets/argocd-repo-k8s-kobo.json"
 export_clean_secret "argocd" "repo-leiloes" "${WORK_DIR}/secrets/argocd-repo-leiloes.json"
 export_clean_secret "argocd" "repo-creds-gabrielcjr" "${WORK_DIR}/secrets/argocd-repo-creds-gabrielcjr.json"
 
-echo "=== [4/7] Archiving Host SSL Certificates & Nginx ==="
+echo "=== [4/7] Archiving Host SSL Certificates, Nginx & Host Scripts ==="
 if [ -d "/etc/letsencrypt" ]; then
     sudo tar -czf "${WORK_DIR}/certs/letsencrypt.tar.gz" -C /etc letsencrypt
 fi
 if [ -d "/etc/nginx/sites-available" ]; then
-    sudo tar -czf "${WORK_DIR}/certs/nginx_configs.tar.gz" -C /etc/nginx sites-available sites-enabled
+    sudo tar -czf "${WORK_DIR}/certs/nginx_configs.tar.gz" -C /etc/nginx sites-available sites-enabled conf.d
 fi
+for host_app in alerta-cgr alerta-voos; do
+    if [ -d "${HOME}/${host_app}" ]; then
+        echo "  -> Archiving host app ${HOME}/${host_app}..."
+        tar --exclude='__pycache__' -czf "${WORK_DIR}/host/${host_app}.tar.gz" -C "${HOME}" "${host_app}"
+    fi
+done
 
 echo "=== [5/7] Creating Final Compressed Archive ==="
 tar -czf "${ARCHIVE_PATH}" -C "${WORK_DIR}" .
@@ -142,7 +176,7 @@ echo "=== [6/7] Uploading to Private GitHub Repository (${BACKUP_REPO}) ==="
 gh release create "${RELEASE_TAG}" "${ARCHIVE_PATH}" \
     --repo "${BACKUP_REPO}" \
     --title "Cluster Backup ${TIMESTAMP}" \
-    --notes "Automated cluster state snapshot (AMAE, Jobs & Conexão Comunitária PostgreSQL, 3x KoBo SQLite PVCs, Leilões SQLite, sanitized k8s secrets, SSL certs)."
+    --notes "Automated cluster state snapshot (AMAE, Jobs, Conexão, GCMaps & Concursos PostgreSQL + Concursos PVC, 3x KoBo SQLite PVCs, Leilões SQLite, 15 sanitized k8s secrets, SSL/Nginx certs, host alerts)."
 
 # Update static 'latest' release AND clean up its remote tag first
 if gh release view latest --repo "${BACKUP_REPO}" &>/dev/null; then

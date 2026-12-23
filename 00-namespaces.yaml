@@ -47,3 +47,13 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: conexao
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gcmaps
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: concursos
