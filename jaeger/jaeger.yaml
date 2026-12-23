@@ -97,13 +97,13 @@ spec:
           readOnly: true
         livenessProbe:
           httpGet:
-            path: /
+            path: /status
             port: 13133
           initialDelaySeconds: 5
           periodSeconds: 15
         readinessProbe:
           httpGet:
-            path: /
+            path: /status
             port: 13133
           initialDelaySeconds: 3
           periodSeconds: 10
