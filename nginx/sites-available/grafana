@@ -14,7 +14,8 @@ server {
 
 # HTTPS Server: SSL/TLS Termination + Reverse Proxy to Jaeger (NodePort 30301)
 server {
-    listen 443 ssl http2;
+    listen 443 ssl;
+    http2 on;
     server_name grafana.gabrielcjr.website;
 
     ssl_certificate /etc/letsencrypt/live/grafana.gabrielcjr.website/fullchain.pem;
@@ -26,11 +27,11 @@ server {
     ssl_session_cache shared:SSL_JAEGER:10m;
     ssl_session_timeout 10m;
 
-    client_max_body_size 50M;
+    client_max_body_size 10M;
 
     # Security Headers
     add_header X-Content-Type-Options "nosniff" always;
-    add_header X-XSS-Protection "1; mode=block" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 
@@ -39,19 +40,20 @@ server {
         root /var/www/certbot;
     }
 
-    # OTLP HTTP Receiver Proxy for Web/Browser OpenTelemetry Traces
+    # OTLP HTTP Receiver Proxy for Web/Browser OpenTelemetry Traces (rate-limited + restricted CORS)
     location /v1/traces {
+        limit_req zone=otlp_traces_limit burst=20 nodelay;
         if ($request_method = "OPTIONS") {
-            add_header "Access-Control-Allow-Origin" "*" always;
-            add_header "Access-Control-Allow-Methods" "GET, POST, OPTIONS" always;
-            add_header "Access-Control-Allow-Headers" "DNT,User-Agent,X-Requested-With,If-Modified-Since,Cache-Control,Content-Type,Range,traceparent,tracestate" always;
+            add_header "Access-Control-Allow-Origin" "$otel_cors_origin" always;
+            add_header "Access-Control-Allow-Methods" "POST, OPTIONS" always;
+            add_header "Access-Control-Allow-Headers" "Content-Type,traceparent,tracestate" always;
             add_header "Access-Control-Max-Age" 1728000 always;
             add_header "Content-Type" "text/plain; charset=utf-8" always;
             add_header "Content-Length" 0 always;
             return 204;
         }
-        add_header "Access-Control-Allow-Origin" "*" always;
-        add_header "Access-Control-Allow-Headers" "DNT,User-Agent,X-Requested-With,If-Modified-Since,Cache-Control,Content-Type,Range,traceparent,tracestate" always;
+        add_header "Access-Control-Allow-Origin" "$otel_cors_origin" always;
+        add_header "Access-Control-Allow-Headers" "Content-Type,traceparent,tracestate" always;
 
         proxy_pass http://127.0.0.1:30802/v1/traces;
         proxy_http_version 1.1;
@@ -61,8 +63,13 @@ server {
         proxy_set_header X-Forwarded-Proto https;
     }
 
-    # Reverse proxy to Jaeger UI NodePort 30301
+    # Reverse proxy to Jaeger UI NodePort 30301 (restricted by IP)
     location / {
+        allow 181.216.220.75;
+        allow 127.0.0.1;
+        allow ::1;
+        deny all;
+
         proxy_pass http://127.0.0.1:30301;
         proxy_http_version 1.1;
         proxy_set_header Host $host;

@@ -15,9 +15,11 @@ TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
 RELEASE_TAG="backup-${TIMESTAMP}"
 WORK_DIR="/tmp/cluster_backup_${TIMESTAMP}"
 ARCHIVE_PATH="/tmp/cluster_backup_${TIMESTAMP}.tar.gz"
+AGE_PUBKEY_FILE="${AGE_PUBKEY_FILE:-/etc/cluster-backup-age.pub}"
+UPLOAD_PATH="${ARCHIVE_PATH}"
 
 cleanup() {
-    rm -rf "${WORK_DIR}" "${ARCHIVE_PATH}"
+    rm -rf "${WORK_DIR}" "${ARCHIVE_PATH}" "${ARCHIVE_PATH}.age"
 }
 trap cleanup EXIT
 
@@ -160,7 +162,7 @@ fi
 if [ -d "/etc/nginx/sites-available" ]; then
     sudo tar -czf "${WORK_DIR}/certs/nginx_configs.tar.gz" -C /etc/nginx sites-available sites-enabled conf.d
 fi
-for host_app in alerta-cgr alerta-voos; do
+for host_app in alerta-cgr; do
     if [ -d "${HOME}/${host_app}" ]; then
         echo "  -> Archiving host app ${HOME}/${host_app}..."
         tar --exclude='__pycache__' -czf "${WORK_DIR}/host/${host_app}.tar.gz" -C "${HOME}" "${host_app}"
@@ -169,11 +171,17 @@ done
 
 echo "=== [5/7] Creating Final Compressed Archive ==="
 tar -czf "${ARCHIVE_PATH}" -C "${WORK_DIR}" .
-ARCHIVE_SIZE=$(du -h "${ARCHIVE_PATH}" | cut -f1)
-echo "  -> Archive created: ${ARCHIVE_PATH} (${ARCHIVE_SIZE})"
+if [ -f "${AGE_PUBKEY_FILE}" ] && command -v age >/dev/null 2>&1; then
+    age -r "$(cat "${AGE_PUBKEY_FILE}")" -o "${ARCHIVE_PATH}.age" "${ARCHIVE_PATH}"
+    rm -f "${ARCHIVE_PATH}"
+    UPLOAD_PATH="${ARCHIVE_PATH}.age"
+    echo "  -> Encrypted archive with age: ${UPLOAD_PATH}"
+fi
+ARCHIVE_SIZE=$(du -h "${UPLOAD_PATH}" | cut -f1)
+echo "  -> Archive created: ${UPLOAD_PATH} (${ARCHIVE_SIZE})"
 
 echo "=== [6/7] Uploading to Private GitHub Repository (${BACKUP_REPO}) ==="
-gh release create "${RELEASE_TAG}" "${ARCHIVE_PATH}" \
+gh release create "${RELEASE_TAG}" "${UPLOAD_PATH}" \
     --repo "${BACKUP_REPO}" \
     --title "Cluster Backup ${TIMESTAMP}" \
     --notes "Automated cluster state snapshot (AMAE, Jobs, Conexão, GCMaps & Concursos PostgreSQL + Concursos PVC, 3x KoBo SQLite PVCs, Leilões SQLite, 15 sanitized k8s secrets, SSL/Nginx certs, host alerts)."
@@ -182,7 +190,7 @@ gh release create "${RELEASE_TAG}" "${ARCHIVE_PATH}" \
 if gh release view latest --repo "${BACKUP_REPO}" &>/dev/null; then
     gh release delete latest --repo "${BACKUP_REPO}" --cleanup-tag --yes || true
 fi
-gh release create "latest" "${ARCHIVE_PATH}" \
+gh release create "latest" "${UPLOAD_PATH}" \
     --repo "${BACKUP_REPO}" \
     --title "Latest Cluster Backup (${TIMESTAMP})" \
     --notes "Points to the latest successful backup (${RELEASE_TAG})."

@@ -22,7 +22,8 @@ server {
 
 # HTTPS Server: missoes.gabrielcjr.website (Tenant 1 - Missões)
 server {
-    listen 443 ssl http2;
+    listen 443 ssl;
+    http2 on;
     server_name missoes.gabrielcjr.website;
 
     ssl_certificate /etc/letsencrypt/live/missoes.gabrielcjr.website/fullchain.pem;
@@ -81,7 +82,8 @@ server {
 
 # HTTPS Server: evangelismo.gabrielcjr.website (Tenant 2 - Evangelismo)
 server {
-    listen 443 ssl http2;
+    listen 443 ssl;
+    http2 on;
     server_name evangelismo.gabrielcjr.website;
 
     ssl_certificate /etc/letsencrypt/live/evangelismo.gabrielcjr.website/fullchain.pem;
@@ -140,7 +142,8 @@ server {
 
 # HTTPS Server: getsemani.gabrielcjr.website (Tenant 3 - Getsêmani)
 server {
-    listen 443 ssl http2;
+    listen 443 ssl;
+    http2 on;
     server_name getsemani.gabrielcjr.website;
 
     ssl_certificate /etc/letsencrypt/live/getsemani.gabrielcjr.website/fullchain.pem;

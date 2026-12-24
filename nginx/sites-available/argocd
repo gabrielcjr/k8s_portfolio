@@ -14,7 +14,8 @@ server {
 
 # HTTPS Server: Dedicated SSL for argocd.gabrielcjr.website
 server {
-    listen 443 ssl http2;
+    listen 443 ssl;
+    http2 on;
     server_name argocd.gabrielcjr.website;
 
     ssl_certificate /etc/letsencrypt/live/argocd.gabrielcjr.website/fullchain.pem;

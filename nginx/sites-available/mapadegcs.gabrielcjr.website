@@ -14,7 +14,8 @@ server {
 
 # HTTPS Server: Terminação TLS no Host Nginx -> K3s NodePort 30095 (Gunicorn + WhiteNoise)
 server {
-    listen 443 ssl http2;
+    listen 443 ssl;
+    http2 on;
     server_name mapadegcs.gabrielcjr.website;
 
     ssl_certificate /etc/letsencrypt/live/mapadegcs.gabrielcjr.website/fullchain.pem;

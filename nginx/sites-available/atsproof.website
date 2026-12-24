@@ -18,7 +18,8 @@ server {
 
 # HTTPS Server: SSL/TLS Termination + Security Filters + Proxy to FastAPI
 server {
-    listen 443 ssl http2;
+    listen 443 ssl;
+    http2 on;
     server_name atsproof.website www.atsproof.website;
 
     ssl_certificate /etc/letsencrypt/live/atsproof.website/fullchain.pem;
